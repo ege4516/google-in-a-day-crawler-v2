@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crawler Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f0f2f5; color: #1a1a2e; }
+    header { background: #16213e; color: #fff; padding: 1rem 2rem; display: flex; align-items: center; gap: 1rem; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    nav { display: flex; gap: 0.5rem; margin-left: auto; }
+    nav button {
+      padding: 0.4rem 1rem; border: none; border-radius: 6px;
+      cursor: pointer; font-size: 0.9rem;
+      background: #0f3460; color: #ccc; transition: background 0.2s;
+    }
+    nav button.active { background: #e94560; color: #fff; }
+    main { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    /* Search tab */
+    .search-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+    .search-bar input { flex: 1; padding: 0.6rem 1rem; border: 1px solid #ccc; border-radius: 6px; font-size: 1rem; }
+    .search-bar select { padding: 0.6rem; border: 1px solid #ccc; border-radius: 6px; }
+    .search-bar button { padding: 0.6rem 1.4rem; background: #e94560; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; }
+    .result-card { background: #fff; border-radius: 8px; padding: 1rem 1.2rem; margin-bottom: 0.8rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .result-card a { color: #0f3460; font-size: 1.05rem; text-decoration: none; font-weight: 600; }
+    .result-card a:hover { text-decoration: underline; }
+    .result-meta { font-size: 0.8rem; color: #666; margin-top: 0.3rem; }
+    /* Create Crawler tab */
+    form.crawl-form { background: #fff; border-radius: 8px; padding: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); max-width: 560px; }
+    .form-row { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }
+    .form-row label { font-size: 0.85rem; font-weight: 600; }
+    .form-row input, .form-row select { padding: 0.5rem 0.8rem; border: 1px solid #ccc; border-radius: 6px; font-size: 0.95rem; }
+    .form-row input[type=checkbox] { width: 20px; height: 20px; }
+    .form-submit { padding: 0.6rem 1.4rem; background: #0f3460; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; }
+    .form-submit:hover { background: #e94560; }
+    /* Status tab */
+    .metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .metric-card { background: #fff; border-radius: 8px; padding: 1rem; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .metric-card .val { font-size: 2rem; font-weight: 700; color: #e94560; }
+    .metric-card .lbl { font-size: 0.8rem; color: #666; margin-top: 0.3rem; }
+    .session-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .session-table th { background: #0f3460; color: #fff; padding: 0.7rem 1rem; text-align: left; font-size: 0.85rem; }
+    .session-table td { padding: 0.7rem 1rem; border-bottom: 1px solid #eee; font-size: 0.9rem; }
+    .session-table tr:last-child td { border-bottom: none; }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 20px; font-size: 0.75rem; font-weight: 700; }
+    .badge.running  { background: #d4edda; color: #155724; }
+    .badge.completed{ background: #cce5ff; color: #004085; }
+    .badge.stopped  { background: #fff3cd; color: #856404; }
+    .badge.failed   { background: #f8d7da; color: #721c24; }
+    .badge.queued   { background: #e2e3e5; color: #383d41; }
+    .actions { display: flex; gap: 0.4rem; }
+    .btn-sm { padding: 0.25rem 0.7rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.78rem; }
+    .btn-stop   { background: #e94560; color: #fff; }
+    .btn-resume { background: #0f3460; color: #fff; }
+    .status-msg { padding: 0.6rem 1rem; border-radius: 6px; margin-bottom: 1rem; display: none; }
+    .status-msg.ok  { background: #d4edda; color: #155724; display: block; }
+    .status-msg.err { background: #f8d7da; color: #721c24; display: block; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🕷 Crawler Dashboard</h1>
+  <nav>
+    <button id="tab-search-btn"  class="active" onclick="switchTab('search')">Search</button>
+    <button id="tab-create-btn"             onclick="switchTab('create')">Create Crawler</button>
+    <button id="tab-status-btn"             onclick="switchTab('status')">Crawler Status</button>
+  </nav>
+</header>
+<main>
+  <div id="msg" class="status-msg"></div>
+
+  <!-- ───────────────── Search Tab ───────────────── -->
+  <div id="tab-search" class="tab active">
+    <div class="search-bar">
+      <input id="q" type="text" placeholder="Search indexed pages…" onkeydown="if(event.key==='Enter')doSearch()" />
+      <select id="sort">
+        <option value="relevance">Relevance</option>
+        <option value="depth">Depth</option>
+        <option value="frequency">Frequency</option>
+      </select>
+      <input id="k" type="number" value="20" min="1" max="200" style="width:70px" title="Max results" />
+      <button onclick="doSearch()">Search</button>
+    </div>
+    <div id="results"></div>
+  </div>
+
+  <!-- ───────────────── Create Crawler Tab ───────────────── -->
+  <div id="tab-create" class="tab">
+    <form class="crawl-form" onsubmit="createCrawl(event)">
+      <div class="form-row">
+        <label for="origin_url">Seed URL *</label>
+        <input id="origin_url" type="url" placeholder="https://example.com" required />
+      </div>
+      <div class="form-row">
+        <label for="max_depth">Max Depth</label>
+        <input id="max_depth" type="number" value="3" min="0" max="20" />
+      </div>
+      <div class="form-row">
+        <label for="max_urls">Max URLs (0 = unlimited)</label>
+        <input id="max_urls" type="number" value="0" min="0" />
+      </div>
+      <div class="form-row">
+        <label for="num_workers">Workers</label>
+        <input id="num_workers" type="number" value="5" min="1" max="50" />
+      </div>
+      <div class="form-row">
+        <label for="queue_size">Queue Size</label>
+        <input id="queue_size" type="number" value="10000" min="100" />
+      </div>
+      <div class="form-row" style="flex-direction:row;align-items:center;gap:0.6rem;">
+        <input id="same_domain" type="checkbox" checked />
+        <label for="same_domain">Same-domain only</label>
+      </div>
+      <button class="form-submit" type="submit">Start Crawl</button>
+    </form>
+  </div>
+
+  <!-- ───────────────── Status Tab ───────────────── -->
+  <div id="tab-status" class="tab">
+    <div class="metrics-grid" id="metrics-grid"></div>
+    <table class="session-table">
+      <thead>
+        <tr>
+          <th>ID</th><th>Origin</th><th>Status</th>
+          <th>Visited</th><th>Queued</th><th>Errors</th>
+          <th>Started</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="sessions-tbody"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+// ─── Tab switching ──────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.getElementById('tab-' + name + '-btn').classList.add('active');
+  if (name === 'status') refreshStatus();
+}
+
+// ─── Notifications ──────────────────────────────────────────────────────────
+function showMsg(text, type) {
+  const el = document.getElementById('msg');
+  el.textContent = text;
+  el.className = 'status-msg ' + type;
+  setTimeout(() => { el.className = 'status-msg'; }, 4000);
+}
+
+// ─── Search ─────────────────────────────────────────────────────────────────
+async function doSearch() {
+  const q    = document.getElementById('q').value.trim();
+  const k    = document.getElementById('k').value;
+  const sort = document.getElementById('sort').value;
+  if (!q) return;
+  const res  = await fetch(`/api/search?q=${encodeURIComponent(q)}&k=${k}&sort=${sort}`);
+  const data = await res.json();
+  const box  = document.getElementById('results');
+  if (!res.ok) { box.innerHTML = `<p style="color:red">${data.error}</p>`; return; }
+  if (!data.results.length) { box.innerHTML = '<p>No results found.</p>'; return; }
+  box.innerHTML = data.results.map(r => `
+    <div class="result-card">
+      <a href="${r.url}" target="_blank" rel="noopener">${r.title || r.url}</a>
+      <div class="result-meta">
+        <a href="${r.url}" target="_blank" rel="noopener" style="color:#666;font-size:0.78rem">${r.url}</a>
+        &nbsp;·&nbsp; depth ${r.depth} &nbsp;·&nbsp; score ${r.score.toFixed(1)} &nbsp;·&nbsp; tf ${r.term_freq}
+      </div>
+    </div>
+  `).join('');
+}
+
+// ─── Create Crawl ────────────────────────────────────────────────────────────
+async function createCrawl(e) {
+  e.preventDefault();
+  const body = {
+    origin_url:  document.getElementById('origin_url').value.trim(),
+    max_depth:   parseInt(document.getElementById('max_depth').value),
+    max_urls:    parseInt(document.getElementById('max_urls').value),
+    num_workers: parseInt(document.getElementById('num_workers').value),
+    queue_size:  parseInt(document.getElementById('queue_size').value),
+    same_domain: document.getElementById('same_domain').checked,
+  };
+  const res  = await fetch('/api/crawls', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (res.ok) {
+    showMsg(`Crawl started (id: ${data.id})`, 'ok');
+    switchTab('status');
+  } else {
+    showMsg(data.error || 'Failed to start crawl', 'err');
+  }
+}
+
+// ─── Status ──────────────────────────────────────────────────────────────────
+async function refreshStatus() {
+  const [mRes, sRes] = await Promise.all([
+    fetch('/api/metrics'),
+    fetch('/api/crawls'),
+  ]);
+  const m = await mRes.json();
+  const s = await sRes.json();
+
+  const metricDefs = [
+    ['pages_processed', 'Pages Processed'],
+    ['pages_queued',    'URLs Queued'],
+    ['pages_errored',   'Errors'],
+    ['indexed_docs',    'Indexed Docs'],
+    ['queue_depth',     'Queue Depth'],
+    ['overflow_size',   'Overflow'],
+    ['active_workers',  'Active Workers'],
+    ['uptime_seconds',  'Uptime (s)'],
+  ];
+  document.getElementById('metrics-grid').innerHTML = metricDefs.map(([k, lbl]) => `
+    <div class="metric-card">
+      <div class="val">${typeof m[k] === 'number' ? m[k].toFixed(k === 'uptime_seconds' ? 1 : 0) : m[k]}</div>
+      <div class="lbl">${lbl}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('sessions-tbody').innerHTML = (s.sessions || []).map(sess => `
+    <tr>
+      <td title="${sess.id}">${sess.id.slice(0,8)}…</td>
+      <td><a href="${sess.origin_url}" target="_blank" style="color:#0f3460">${sess.origin_url}</a></td>
+      <td><span class="badge ${sess.status}">${sess.status}</span></td>
+      <td>${sess.visited_count}</td>
+      <td>${sess.queued_count}</td>
+      <td>${sess.error_count}</td>
+      <td>${sess.started_at ? new Date(sess.started_at * 1000).toLocaleTimeString() : '–'}</td>
+      <td>
+        <div class="actions">
+          ${sess.status === 'running'
+            ? `<button class="btn-sm btn-stop"   onclick="stopCrawl('${sess.id}')">Stop</button>`
+            : ''}
+          ${sess.status === 'stopped'
+            ? `<button class="btn-sm btn-resume" onclick="resumeCrawl('${sess.id}')">Resume</button>`
+            : ''}
+        </div>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="8" style="text-align:center;color:#999">No crawl sessions yet.</td></tr>';
+}
+
+async function stopCrawl(id) {
+  const res  = await fetch(`/api/crawls/${id}/stop`, {method: 'POST'});
+  const data = await res.json();
+  if (res.ok) { showMsg('Crawl stopped.', 'ok'); refreshStatus(); }
+  else         { showMsg(data.error || 'Stop failed', 'err'); }
+}
+
+async function resumeCrawl(id) {
+  const res  = await fetch(`/api/crawls/${id}/resume`, {method: 'POST'});
+  const data = await res.json();
+  if (res.ok) { showMsg('Crawl resumed.', 'ok'); refreshStatus(); }
+  else         { showMsg(data.error || 'Resume failed', 'err'); }
+}
+
+// Auto-refresh status every 5s when on that tab
+setInterval(() => {
+  if (document.getElementById('tab-status').classList.contains('active'))
+    refreshStatus();
+}, 5000);
+</script>
+</body>
+</html>
